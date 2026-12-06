@@ -19,7 +19,8 @@ const state = {
   searchQuery: '',
   readIds: new Set(),
   updatedAt: null,
-  sourceMode: ''
+  sourceMode: '',
+  loadFailed: false
 };
 
 function showToast(msg) {
@@ -123,6 +124,23 @@ let editionRevision = 0;
 
 async function loadInitialNews() {
   const revision = ++editionRevision;
+  document.getElementById('btnReloadTop').disabled = true;
+  feed.setAttribute('aria-busy', 'true');
+  try {
+    await readEdition(revision);
+  } finally {
+    if (revision === editionRevision) finishLoading();
+  }
+}
+
+function finishLoading() {
+  document.getElementById('btnReloadTop').disabled = false;
+  feed.setAttribute('aria-busy', 'false');
+}
+
+async function readEdition(revision) {
+  state.loadFailed = false;
+  let sheetUnavailable = false;
   try {
     const res = await fetch(SHEET_CSV_URL, { cache: 'no-store', signal: globalThis.AbortSignal?.timeout?.(12000) });
     if (res.ok) {
@@ -139,7 +157,8 @@ async function loadInitialNews() {
         return;
       }
     }
-  } catch (e) {}
+    else sheetUnavailable = true;
+  } catch { sheetUnavailable = true; }
 
   if (revision !== editionRevision) return;
   try {
@@ -169,25 +188,18 @@ async function loadInitialNews() {
     }
   } catch (e) {}
 
+  state.loadFailed = !state.articles.length && sheetUnavailable;
   renderAll();
 }
 
 function updateWibClock() {
   const now = new Date();
-  try {
-    const formatted = new Intl.DateTimeFormat('id-ID', {
-      timeZone: 'Asia/Jakarta',
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(now);
-    document.getElementById('wibDateLabel').textContent = `${formatted} WIB`;
-  } catch (e) {
-    document.getElementById('wibDateLabel').textContent = now.toLocaleString('id-ID');
-  }
+  const date = { timeZone: 'Asia/Jakarta' };
+  const parts = options => now.toLocaleString('id-ID', { ...date, ...options });
+  document.getElementById('wibDateLabel').textContent = parts({ weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+  document.getElementById('wibClock').textContent = parts({ hour: '2-digit', minute: '2-digit' }) + ' WIB';
+  document.getElementById('mastDay').textContent = parts({ day: '2-digit' });
+  document.getElementById('mastMonth').textContent = parts({ month: 'long', year: 'numeric' });
 }
 
 function formatDate(value) {
@@ -208,22 +220,36 @@ function selectCategory(id) {
   document.querySelectorAll('[data-cat]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.cat === id));
   });
+  document.getElementById('mobileCategory').value = id;
+  positionIndicator();
 }
 
 function renderCategories() {
   const nav = document.getElementById('categoryNav');
   nav.innerHTML = CATEGORIES.map(cat =>
     `<button type="button" data-cat="${escapeHtml(cat.id)}" aria-pressed="${state.selectedCategory === cat.id}">${escapeHtml(cat.label)}</button>`
+  ).join('') + '<i class="nav-indicator" aria-hidden="true"></i>';
+  document.getElementById('mobileCategory').innerHTML = CATEGORIES.map(cat =>
+    `<option value="${escapeHtml(cat.id)}" ${state.selectedCategory === cat.id ? 'selected' : ''}>${escapeHtml(cat.label)}</option>`
   ).join('');
+  positionIndicator();
+}
+
+function positionIndicator() {
+  const nav = document.getElementById('categoryNav');
+  const active = nav.querySelector('[aria-pressed="true"]');
+  if (!active) return;
+  nav.style.setProperty('--active-x', active.offsetLeft + 'px');
+  nav.style.setProperty('--active-width', active.offsetWidth + 'px');
 }
 
 function renderCoverage() {
   const grid = document.getElementById('coverageGrid');
   const focused = grid.contains(document.activeElement) ? document.activeElement.dataset.rubric : null;
-  grid.innerHTML = CATEGORIES.slice(1).map(cat => {
+  grid.innerHTML = CATEGORIES.slice(1).map((cat, index) => {
     const count = state.articles.filter(a => a.kategori === cat.id).length;
     return `<button type="button" data-rubric="${escapeHtml(cat.id)}" aria-pressed="${state.selectedCategory === cat.id}" class="rubric ${count ? 'has-news' : ''}">
-      <span>${escapeHtml(cat.label)}</span><span class="rubric-count" aria-label="${count} berita">${count}</span>
+      <small aria-hidden="true">${String(index + 1).padStart(2, '0')}</small><span>${escapeHtml(cat.label)}</span><span class="rubric-count" aria-label="${count} berita">${count}</span>
     </button>`;
   }).join('');
   if (focused) Array.from(grid.children).find(btn => btn.dataset.rubric === focused)?.focus({ preventScroll: true });
@@ -236,35 +262,67 @@ function webUrl(value) {
   } catch { return ''; }
 }
 
-function articleMarkup(item, index) {
+function rubricPlate(item) {
+  const index = CATEGORIES.findIndex(cat => cat.id === item.kategori);
+  return `<div class="plate" aria-hidden="true">
+    <div class="plate-frame"></div><div class="atlas"></div>
+    <div class="plate-folio"><span>Rubrik</span><b>${index > 0 ? String(index).padStart(2, '0') : '—'}</b></div>
+    <div class="plate-caption">${escapeHtml(CATEGORIES[index]?.label || item.kategori)}</div>
+    <span class="plate-signature">KDN</span>
+  </div>`;
+}
+
+function splitIntro(text) {
+  const summary = String(text || '').trim();
+  if (!summary || !globalThis.Intl?.Segmenter) return { intro: '', rest: summary };
+  const sentences = new Intl.Segmenter('id', { granularity: 'sentence' }).segment(summary);
+  const first = sentences[Symbol.iterator]().next().value?.segment || '';
+  const rest = summary.slice(first.length).trim();
+  return first.length <= 400 && rest ? { intro: first.trim(), rest } : { intro: '', rest: summary };
+}
+
+function headline(text, lead) {
+  if (!lead) return `<h2>${escapeHtml(text)}</h2>`;
+  const words = String(text || '').trim().split(/\s+/);
+  return `<h2>${words.map((word, i) => `<span class="headline-word" style="--order:${Math.min(i, 8)}">${escapeHtml(word)}</span>`).join(' ')}</h2>`;
+}
+
+function articleMarkup(item, index, list) {
   const id = String(item.id ?? state.articles.indexOf(item));
   const isRead = state.readIds.has(id);
   const img = webUrl(item.gambar);
   const sources = Array.isArray(item.sumber) ? item.sumber.filter(s => webUrl(s?.url)) : [];
-  return `<article class="story ${index === 0 ? 'lead' : ''}">
-    <div class="story-meta">
-      ${index === 0 ? '<span class="lead-label">Berita utama</span>' : ''}
-      <span class="section-label">${escapeHtml(item.kategori)}</span>
-      ${item.tanggal ? `<span class="story-date">${escapeHtml(formatDate(item.tanggal))}</span>` : ''}
-    </div>
-    <h2>${escapeHtml(item.judul)}</h2>
-    <div class="story-copy">
-      ${img ? `<img src="${escapeHtml(img)}" class="story-photo" alt="${escapeHtml(item.judul)}" ${index ? 'loading="lazy"' : ''}>` : ''}
-      <p class="summary">${escapeHtml(item.ringkasan)}</p>
-    </div>
-    ${item.dampak ? `<section class="impact"><h3>Mengapa ini penting?</h3><p>${escapeHtml(item.dampak)}</p></section>` : ''}
-    <div class="story-footer">
-      ${sources.length ? `<div class="sources"><h3 class="section-label">Sumber berita</h3><div class="source-links">
-        ${sources.map((s, i) => `<a href="${escapeHtml(webUrl(s.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.nama || `Sumber ${i+1}`)} ${icon('external')}</a>`).join('')}
-      </div></div>` : ''}
-      <button type="button" class="read-toggle" data-read-id="${escapeHtml(id)}" aria-pressed="${isRead}">${icon('mark')} <span>${isRead ? 'Sudah dibaca' : 'Tandai dibaca'}</span></button>
-    </div>
-  </article>`;
+  const meta = `<div class="story-meta"><span class="section-label">${escapeHtml(item.kategori)}</span>
+    ${item.tanggal ? `<span class="story-date">${escapeHtml(formatDate(item.tanggal))}</span>` : ''}</div>`;
+  const title = headline(item.judul, index === 0);
+  const copy = index === 0 ? splitIntro(item.ringkasan) : { intro: '', rest: String(item.ringkasan || '') };
+  const read = `<button type="button" class="read-toggle" data-read-id="${escapeHtml(id)}" aria-pressed="${isRead}">${icon('mark')}<span>${isRead ? 'Sudah dibaca' : 'Tandai dibaca'}</span></button>`;
+  const figure = img ? `<figure class="photo"><img class="story-photo" src="${escapeHtml(img)}" alt="${escapeHtml(item.judul)}" ${index ? 'loading="lazy"' : ''}><figcaption>Foto dari ${escapeHtml(new URL(img).hostname)}</figcaption></figure>` : '';
+  const paragraphs = copy.rest.trim().split(/\n\s*\n/).map(p => `<p class="summary">${escapeHtml(p)}</p>`).join('');
+  const body = `<div id="laporan-${index}" class="reading-spread" tabindex="-1">
+    <section class="prose" aria-label="Ringkasan berita"><h3 class="rule-heading">Ringkasan berita</h3>${paragraphs}</section>
+    ${item.dampak ? `<section class="impact">${icon('sunburst')}<h3>Mengapa ini <em>penting?</em></h3><p>${escapeHtml(item.dampak)}</p></section>` : ''}
+    ${sources.length ? `<div class="sources"><h3 class="rule-heading">Sumber berita</h3><div class="source-links">
+      ${sources.map((s, i) => `<a href="${escapeHtml(webUrl(s.url))}" target="_blank" rel="noopener noreferrer"><span class="source-no">${String(i+1).padStart(2,'0')}</span><span><strong>${escapeHtml(s.nama || `Sumber ${i+1}`)}</strong><small>${escapeHtml(new URL(s.url).hostname.replace(/^www\./,''))}</small></span>${icon('external')}</a>`).join('')}
+    </div></div>` : ''}
+  </div>`;
+  if (index === 0) {
+    return `<article class="story lead ${list.length === 1 ? 'solo' : ''}">
+      <div class="section-rule"><span>${icon('sunburst')} Berita utama</span><i></i><small>01 / ${String(list.length).padStart(2,'0')}</small></div>
+      <div class="cover"><div class="cover-text">${meta}${title}
+        ${copy.intro ? `<p class="standfirst">${escapeHtml(copy.intro)}</p>` : ''}
+        <div class="cover-actions"><a class="read-link" href="#laporan-0">Baca berita ${icon('down')}</a>${read}</div>
+      </div><div class="cover-art">${figure}${rubricPlate(item)}</div></div>${body}</article>`;
+  }
+  const number = String(index + 1).padStart(2, '0');
+  if (index === 1) return `<article class="story secondary"><div class="section-rule"><span>Berita berikutnya</span><i></i><small>${number}</small></div>${meta}${title}${figure}${read}${body}</article>`;
+  return `<article class="story compact"><details><summary><span class="compact-index">${number}</span><span class="compact-title"><span class="section-label">${escapeHtml(item.kategori)}</span><b>${escapeHtml(item.judul)}</b></span>${icon('plus')}</summary><div class="compact-body">${meta}${figure}${read}${body}</div></details></article>`;
 }
 
 function renderFeed() {
   const container = document.getElementById('newsFeedContainer');
   const count = state.articles.length;
+  document.querySelectorAll('.meter i').forEach((bar, i) => bar.classList.toggle('filled', i < count));
   const withReferences = state.articles.filter(article => {
     const links = (Array.isArray(article.sumber) ? article.sumber : []).map(source => webUrl(source?.url)).filter(Boolean);
     return new Set(links).size >= 2;
@@ -286,11 +344,12 @@ function renderFeed() {
   document.getElementById('resultStatus').textContent = `${filtered.length} berita ditampilkan.`;
   if (filtered.length) {
     container.innerHTML = filtered.map(articleMarkup).join('');
+    observeStories();
     return;
   }
-  container.innerHTML = `<div class="empty-state">
-    <h2>${count ? 'Berita tidak ditemukan' : 'Belum ada berita dalam edisi ini'}</h2>
-    <p>${count ? 'Coba kata kunci lain atau tampilkan semua rubrik.' : 'Periksa pembaruan harian atau impor edisi untuk mulai membaca.'}</p>
+  container.innerHTML = `<div class="empty-state"><span class="empty-glyph">${icon(count ? 'search' : 'book')}</span>
+    <h2>${count ? 'Berita tidak ditemukan' : state.loadFailed ? 'Edisi belum dapat dimuat' : 'Belum ada berita dalam edisi ini'}</h2>
+    <p>${count ? 'Coba kata kunci lain atau tampilkan semua rubrik.' : state.loadFailed ? 'Umpan berita belum dapat dijangkau. Periksa koneksi lalu coba lagi.' : 'Periksa pembaruan harian atau impor edisi untuk mulai membaca.'}</p>
     <button type="button" class="btn" id="emptyAction">${count ? 'Tampilkan semua berita' : 'Muat ulang berita'}</button>
   </div>`;
 }
@@ -303,7 +362,10 @@ function renderAll() {
 
 document.getElementById('categoryNav').addEventListener('click', event => {
   const button = event.target.closest('[data-cat]');
-  if (button) selectCategory(button.dataset.cat);
+  if (button) {
+    selectCategory(button.dataset.cat);
+    showResultsInView();
+  }
 });
 
 document.getElementById('coverageGrid').addEventListener('click', event => {
@@ -316,9 +378,14 @@ document.getElementById('coverageGrid').addEventListener('click', event => {
   }
 });
 
+document.getElementById('mobileCategory').addEventListener('change', event => {
+  selectCategory(event.target.value);
+  document.querySelector('#categoryNav [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
+});
+
 const feed = document.getElementById('newsFeedContainer');
 feed.addEventListener('error', event => {
-  if (event.target.matches('img.story-photo')) event.target.remove();
+  if (event.target.matches('img.story-photo')) event.target.closest('figure').remove();
 }, true);
 feed.addEventListener('click', event => {
   const read = event.target.closest('[data-read-id]');
@@ -334,6 +401,7 @@ feed.addEventListener('click', event => {
     if (state.articles.length) {
       state.searchQuery = '';
       document.getElementById('searchInput').value = '';
+      searchButton.classList.remove('has-query');
       selectCategory('all');
       feed.focus();
     } else {
@@ -348,7 +416,7 @@ function openImportModal() {
 }
 
 function closeImportModal() {
-  document.getElementById('importModal').close();
+  dismissDialog(document.getElementById('importModal'));
 }
 
 function openRulesModal() {
@@ -356,7 +424,7 @@ function openRulesModal() {
 }
 
 function closeRulesModal() {
-  document.getElementById('rulesModal').close();
+  dismissDialog(document.getElementById('rulesModal'));
 }
 
 document.getElementById('importModal').addEventListener('close', () => {
@@ -389,12 +457,15 @@ document.getElementById('btnToggleTheme').addEventListener('click', () => {
 document.getElementById('searchInput').addEventListener('input', (e) => {
   state.searchQuery = e.target.value;
   renderFeed();
+  showResultsInView();
 });
 
 document.getElementById('btnClearEdition').addEventListener('click', () => {
   editionRevision++;
+  finishLoading();
   state.articles = [];
   state.updatedAt = null;
+  state.loadFailed = false;
   state.readIds.clear();
   saveLocalArticles();
   renderAll();
@@ -457,6 +528,7 @@ document.getElementById('btnSubmitJson').addEventListener('click', () => {
     }));
     state.articles = [...normalized, ...state.articles];
     editionRevision++;
+    finishLoading();
     state.sourceMode = 'import';
     if (!Array.isArray(parsed) && parsed.updated_at) {
       state.updatedAt = parsed.updated_at;
@@ -488,6 +560,7 @@ document.getElementById('panelAddSingle').addEventListener('submit', (e) => {
   };
   state.articles.unshift(newArticle);
   editionRevision++;
+  finishLoading();
   state.sourceMode = 'import';
   saveLocalArticles();
   e.target.reset();
@@ -495,6 +568,80 @@ document.getElementById('panelAddSingle').addEventListener('submit', (e) => {
   renderAll();
   showToast('Berita berhasil ditambahkan');
 });
+
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const navShell = document.querySelector('.nav-shell');
+const panel = document.getElementById('searchPanel');
+const searchButton = document.getElementById('btnSearch');
+
+function showResultsInView() {
+  if (navShell.classList.contains('condensed') && feed.getBoundingClientRect().top < navShell.offsetHeight) {
+    window.scrollTo({ top: scrollY + feed.getBoundingClientRect().top - navShell.offsetHeight, behavior: 'instant' });
+  }
+}
+
+function setSearch(open) {
+  panel.hidden = !open;
+  searchButton.setAttribute('aria-expanded', String(open));
+  if (open) document.getElementById('searchInput').focus();
+  else searchButton.focus({ preventScroll: true });
+}
+searchButton.addEventListener('click', () => setSearch(panel.hidden));
+document.getElementById('closeSearch').addEventListener('click', () => setSearch(false));
+panel.addEventListener('keydown', event => {
+  if (event.key === 'Escape') setSearch(false);
+});
+document.getElementById('searchInput').addEventListener('input', event => {
+  searchButton.classList.toggle('has-query', !!event.target.value.trim());
+});
+
+function dismissDialog(dialog) {
+  if (!dialog.open || dialog.classList.contains('closing')) return;
+  if (reducedMotion.matches || !dialog.animate) { dialog.close(); return; }
+  dialog.classList.add('closing');
+  dialog.inert = true;
+  const motion = dialog.animate([{ opacity: 1, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(8px)' }], { duration: 130, easing: 'ease-in' });
+  motion.finished.catch(() => {}).then(() => {
+    dialog.classList.remove('closing');
+    dialog.inert = false;
+    dialog.close();
+  });
+}
+document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  dismissDialog(dialog);
+}));
+
+const revealObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    entry.target.classList.add('in-view');
+    revealObserver.unobserve(entry.target);
+  }
+}, { threshold: 0.06 }) : null;
+function observeStories() {
+  revealObserver?.disconnect();
+  feed.querySelectorAll('.reading-spread, .secondary, .compact').forEach(section => revealObserver?.observe(section));
+  queueScroll();
+}
+
+let scrollFrame = 0;
+function queueScroll() {
+  if (scrollFrame) return;
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0;
+    const y = window.scrollY;
+    const max = document.documentElement.scrollHeight - innerHeight;
+    const fraction = max > 0 ? Math.min(1, Math.max(0, y / max)) : 0;
+    navShell.style.setProperty('--progress', fraction);
+    navShell.querySelector('.read-progress').setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
+    navShell.classList.toggle('condensed', navShell.getBoundingClientRect().top <= 1);
+    if (!reducedMotion.matches) feed.style.setProperty('--depth', Math.min(14, y / 28) + 'px');
+  });
+}
+window.addEventListener('scroll', queueScroll, { passive: true });
+window.addEventListener('resize', () => { positionIndicator(); queueScroll(); });
+document.fonts?.ready.then(positionIndicator);
 
 (function init() {
   renderCategories();
