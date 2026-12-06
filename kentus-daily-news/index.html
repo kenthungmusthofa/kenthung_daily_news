@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kentus Daily News — Portal Berita Pribadi</title>
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,600;6..72,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <img src="assets/logo.png" alt="Logo Kentus Daily News" class="brand-logo" />
+        <div class="brand-text">
+          <h1>Kentus Daily News</h1>
+          <p id="wibDateLabel" class="wib-label">Memuat waktu WIB...</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btnOpenImport" type="button" class="btn btn-primary">
+          <span>+ Impor Edisi</span>
+        </button>
+        <button id="btnOpenRules" type="button" class="btn btn-outline">
+          <span>Ketentuan</span>
+        </button>
+        <button id="btnToggleTheme" type="button" class="btn btn-icon" aria-label="Ubah tema" title="Ubah tema">
+          <span id="themeIcon">☀️</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="container">
+      <nav id="categoryNav" class="category-nav" aria-label="Kategori Berita"></nav>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section class="toolbar-card">
+      <div class="toolbar-status">
+        <div class="status-row">
+          <span id="editionBadge" class="badge badge-waiting">
+            <span class="badge-dot"></span>
+            <span id="editionStatusText">Menunggu Jadwal Pertama</span>
+          </span>
+          <span id="articleCountLabel" class="muted-text">0 berita dimuat</span>
+        </div>
+        <p class="muted-text">Target harian: min. 6 berita (24 jam terakhir) terverifikasi 2 sumber independen.</p>
+      </div>
+
+      <div class="toolbar-controls">
+        <input id="searchInput" type="search" class="search-input" placeholder="Cari judul, topik, sumber..." />
+        <button id="btnReloadTop" type="button" class="btn btn-outline">Muat Ulang</button>
+        <button id="btnClearEdition" type="button" class="btn btn-danger hidden">Bersihkan</button>
+      </div>
+    </section>
+
+    <section id="coverageGrid" class="coverage-grid"></section>
+
+    <section id="newsFeedContainer"></section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Kentus Daily News &bull; Kurasi Berita Harian Terverifikasi</span>
+      <span>Sumber data: Google Sheets Otomatis</span>
+    </div>
+  </footer>
+
+  <!-- Modal Impor Edisi -->
+  <div id="importModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="importModalTitle">Impor Edisi Berita Harian</h2>
+          <p class="muted-text">Tempelkan JSON edisi dari Kentus Daily News atau tambahkan berita secara manual.</p>
+        </div>
+        <button id="btnCloseImport" type="button" class="btn btn-icon" aria-label="Tutup">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="tab-bar">
+          <button id="tabPasteJson" type="button" class="tab-btn active">Tempel JSON</button>
+          <button id="tabAddSingle" type="button" class="tab-btn">Tambah Satu Berita</button>
+        </div>
+
+        <div id="panelPasteJson" class="tab-panel">
+          <div class="field-header">
+            <label for="jsonInput">Data JSON (format <code>data/news.json</code>)</label>
+            <button id="btnCopyPromptTemplate" type="button" class="link-btn">Isi contoh struktur</button>
+          </div>
+          <textarea id="jsonInput" rows="8" class="textarea-code" placeholder='{"updated_at":"2026-12-06","articles":[...]}'></textarea>
+          <div id="importError" class="error-box hidden"></div>
+          <div class="modal-footer-actions">
+            <button id="btnSubmitJson" type="button" class="btn btn-primary">Muat ke Portal</button>
+          </div>
+        </div>
+
+        <form id="panelAddSingle" class="tab-panel hidden">
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="fKategori">Kategori</label>
+              <select id="fKategori" class="input-field">
+                <option value="Nasional Indonesia">Nasional Indonesia</option>
+                <option value="Internasional dan Geopolitik">Internasional dan Geopolitik</option>
+                <option value="Ekonomi dan Bisnis">Ekonomi dan Bisnis</option>
+                <option value="Teknologi dan AI">Teknologi dan AI</option>
+                <option value="Sains dan Pendidikan">Sains dan Pendidikan</option>
+                <option value="Keamanan Siber & Peristiwa Penting">Keamanan Siber &amp; Peristiwa Penting</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="fTanggal">Tanggal Kejadian</label>
+              <input id="fTanggal" type="date" required class="input-field" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="fJudul">Judul Berita</label>
+            <input id="fJudul" type="text" required class="input-field" placeholder="Judul singkat dan faktual" />
+          </div>
+          <div class="form-group">
+            <label for="fGambar">URL Gambar (opsional)</label>
+            <input id="fGambar" type="url" class="input-field" placeholder="https://.../foto-berita.jpg" />
+          </div>
+          <div class="form-group">
+            <label for="fRingkasan">Ringkasan (2–3 kalimat)</label>
+            <textarea id="fRingkasan" rows="3" required class="input-field" placeholder="Ringkas inti peristiwa dalam 2–3 kalimat..."></textarea>
+          </div>
+          <div class="form-group">
+            <label for="fDampak">Dampak / Mengapa Penting</label>
+            <textarea id="fDampak" rows="2" required class="input-field" placeholder="Jelaskan dampak atau alasan berita ini penting..."></textarea>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label for="fSumber1">Sumber Independen 1 (URL)</label>
+              <input id="fSumber1" type="url" required class="input-field" placeholder="https://..." />
+            </div>
+            <div class="form-group">
+              <label for="fSumber2">Sumber Independen 2 (URL)</label>
+              <input id="fSumber2" type="url" required class="input-field" placeholder="https://..." />
+            </div>
+          </div>
+          <div class="modal-footer-actions">
+            <button type="submit" class="btn btn-primary">Tambahkan Berita</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Ketentuan -->
+  <div id="rulesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rulesModalTitle">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h2 id="rulesModalTitle">Ketentuan Editorial Kentus Daily News</h2>
+        <button id="btnCloseRules" type="button" class="btn btn-icon" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body">
+        <ul class="rules-list">
+          <li><strong>Target minimal 6 berita</strong> dalam 24 jam terakhir dari 6 kategori utama.</li>
+          <li><strong>Verifikasi ganda:</strong> Setiap berita wajib dikonfirmasi oleh 2 sumber independen dengan tautan asli dan tanggal kejadian.</li>
+          <li><strong>Visual berita:</strong> Setiap berita menyertakan minimal 1 gambar resmi dari sumber artikel (atau banner kategori jika situs sumber memblokir hotlink).</li>
+          <li><strong>Ringkas &amp; berdampak:</strong> 2–3 kalimat ringkasan disertai alasan mengapa berita tersebut penting.</li>
+          <li><strong>Anti-halusinasi &amp; anti-duplikasi:</strong> Tidak mengarang fakta, lewati berita jika bukti tidak cukup, dan hindari pengulangan tanpa perkembangan baru.</li>
+          <li><strong>Hemat kuota API:</strong> Maksimal 12 pencarian web dan 12 pembacaan halaman per edisi.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
