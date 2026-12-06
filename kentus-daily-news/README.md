@@ -5,7 +5,7 @@ Portal berita pribadi berdesain modern yang terhubung otomatis ke database **Ken
 ## Struktur File
 
 - `index.html` — Halaman utama portal berita
-- `style.css` — Gaya tampilan modern (mode gelap & terang, aksen navy-cyan)
+- `style.css` — Tata letak surat kabar responsif dengan tema terang dan gelap, tipografi serif, serta aksen merah anggur
 - `app.js` — Logika pembacaan otomatis feed CSV dari Google Sheets, filter 6 kategori, pencarian, dan impor manual
 - `data/news.json` — Cadangan data lokal
 - `assets/logo.png` — Logo resmi Kentus Daily News

@@ -1,83 +1,80 @@
-<!DOCTYPE html>
-<html lang="id" class="dark">
+<!doctype html>
+<html lang="id">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kentus Daily News — Portal Berita Pribadi</title>
-  <link rel="icon" type="image/png" href="assets/logo.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,600;6..72,700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kentus Daily News — Edisi harian</title>
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <script>try { document.documentElement.classList.toggle('dark', localStorage.getItem('kentus_daily_news_theme_v1') === 'dark'); } catch {}</script>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <div class="brand">
-        <img src="assets/logo.png" alt="Logo Kentus Daily News" class="brand-logo" />
-        <div class="brand-text">
-          <h1>Kentus Daily News</h1>
-          <p id="wibDateLabel" class="wib-label">Memuat waktu WIB...</p>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zm0 0v14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14a8.5 8.5 0 0 1-10-11A9 9 0 1 0 21 14z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 4v6h-6M4 20v-6h6"/><path d="M4.5 9a8 8 0 0 1 13-4L20 8m0 7a8 8 0 0 1-13.5 4L4 16"/></symbol>
+    <symbol id="i-mark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 3h7v7m0-7-11 11m0-9H4v15h15v-6"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h1m-1 6h1m-1 6h1"/></symbol>
+  </svg>
+  <a class="skip-link" href="#newsFeedContainer" tabindex="0">Langsung ke berita</a>
+  <header>
+    <div class="utility">
+      <div class="container utility-inner">
+        <div class="dateline"><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg><span id="wibDateLabel">Memuat tanggal…</span></div>
+        <div class="utility-actions">
+          <button id="btnOpenRules" type="button"><svg class="icon" aria-hidden="true"><use href="#i-book"></use></svg> Ketentuan</button>
+          <button id="btnOpenImport" class="import-btn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg> Impor edisi</button>
+          <button id="btnToggleTheme" class="theme-btn" type="button" aria-label="Mode gelap" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-moon"></use></svg><svg class="icon" aria-hidden="true"><use href="#i-sun"></use></svg></button>
         </div>
       </div>
-
-      <div class="header-actions">
-        <button id="btnOpenImport" type="button" class="btn btn-primary">
-          <span>+ Impor Edisi</span>
-        </button>
-        <button id="btnOpenRules" type="button" class="btn btn-outline">
-          <span>Ketentuan</span>
-        </button>
-        <button id="btnToggleTheme" type="button" class="btn btn-icon" aria-label="Ubah tema" title="Ubah tema">
-          <span id="themeIcon">☀️</span>
-        </button>
-      </div>
     </div>
-
     <div class="container">
-      <nav id="categoryNav" class="category-nav" aria-label="Kategori Berita"></nav>
+      <div class="masthead">
+        <h1>Kentus Daily News</h1>
+        <img src="assets/logo.png" alt="Logo Kentus Daily News" width="64" height="64">
+      </div>
+      <nav id="categoryNav" class="category-nav" aria-label="Pilih rubrik"></nav>
     </div>
   </header>
-
-  <main class="container main-content">
-    <section class="toolbar-card">
-      <div class="toolbar-status">
+  <main class="container">
+    <section class="toolbar" aria-label="Status edisi dan pencarian">
+      <div class="edition-info">
         <div class="status-row">
-          <span id="editionBadge" class="badge badge-waiting">
-            <span class="badge-dot"></span>
-            <span id="editionStatusText">Menunggu Jadwal Pertama</span>
-          </span>
-          <span id="articleCountLabel" class="muted-text">0 berita dimuat</span>
+          <span id="editionBadge" class="badge"><span class="badge-dot"></span><span id="editionStatusText">Memuat edisi…</span></span>
+          <span id="articleCountLabel"></span>
         </div>
-        <p class="muted-text">Target harian: min. 6 berita (24 jam terakhir) terverifikasi 2 sumber independen.</p>
+        <p>Target harian minimal 6 berita dalam 24 jam, masing-masing dengan 2 sumber independen.</p>
       </div>
-
       <div class="toolbar-controls">
-        <input id="searchInput" type="search" class="search-input" placeholder="Cari judul, topik, sumber..." />
-        <button id="btnReloadTop" type="button" class="btn btn-outline">Muat Ulang</button>
-        <button id="btnClearEdition" type="button" class="btn btn-danger hidden">Bersihkan</button>
+        <label class="search-box"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg><input id="searchInput" type="search" aria-label="Cari judul, topik, atau sumber" placeholder="Cari judul, topik, sumber…"></label>
+        <button id="btnReloadTop" type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg> Muat ulang</button>
       </div>
     </section>
-
-    <section id="coverageGrid" class="coverage-grid"></section>
-
-    <section id="newsFeedContainer"></section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <span>Kentus Daily News &bull; Kurasi Berita Harian Terverifikasi</span>
-      <span>Sumber data: Google Sheets Otomatis</span>
+    <div class="edition-layout">
+      <span id="resultStatus" class="sr-only" role="status"></span>
+      <section id="newsFeedContainer" aria-label="Berita edisi ini" tabindex="-1"><p role="status">Memuat berita…</p></section>
+      <aside aria-labelledby="indexTitle">
+        <h2 class="section-label" id="indexTitle"><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg> Indeks rubrik</h2>
+        <div id="coverageGrid"></div>
+      </aside>
     </div>
+  </main>
+  <footer class="container site-footer">
+    <div><span class="footer-brand">Kentus Daily News</span><span id="editionSource"></span></div>
+    <button id="btnClearEdition" class="link-btn hidden" type="button">Bersihkan edisi</button>
   </footer>
-
   <!-- Modal Impor Edisi -->
-  <div id="importModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+  <dialog id="importModal" class="modal-backdrop" aria-labelledby="importModalTitle">
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <h2 id="importModalTitle">Impor Edisi Berita Harian</h2>
-          <p class="muted-text">Tempelkan JSON edisi dari Kentus Daily News atau tambahkan berita secara manual.</p>
+          <h2 id="importModalTitle">Impor edisi</h2>
+          <p class="muted-text">Tempel data edisi dalam format JSON atau masukkan satu berita.</p>
         </div>
         <button id="btnCloseImport" type="button" class="btn btn-icon" aria-label="Tutup">&times;</button>
       </div>
@@ -85,18 +82,18 @@
       <div class="modal-body">
         <div class="tab-bar">
           <button id="tabPasteJson" type="button" class="tab-btn active">Tempel JSON</button>
-          <button id="tabAddSingle" type="button" class="tab-btn">Tambah Satu Berita</button>
+          <button id="tabAddSingle" type="button" class="tab-btn">Tambah berita</button>
         </div>
 
         <div id="panelPasteJson" class="tab-panel">
           <div class="field-header">
-            <label for="jsonInput">Data JSON (format <code>data/news.json</code>)</label>
+            <label for="jsonInput">Data edisi (format <code>data/news.json</code>)</label>
             <button id="btnCopyPromptTemplate" type="button" class="link-btn">Isi contoh struktur</button>
           </div>
           <textarea id="jsonInput" rows="8" class="textarea-code" placeholder='{"updated_at":"2026-12-06","articles":[...]}'></textarea>
-          <div id="importError" class="error-box hidden"></div>
+          <div id="importError" role="alert" class="error-box hidden"></div>
           <div class="modal-footer-actions">
-            <button id="btnSubmitJson" type="button" class="btn btn-primary">Muat ke Portal</button>
+            <button id="btnSubmitJson" type="button" class="btn btn-primary">Impor edisi</button>
           </div>
         </div>
 
@@ -114,16 +111,16 @@
               </select>
             </div>
             <div class="form-group">
-              <label for="fTanggal">Tanggal Kejadian</label>
+              <label for="fTanggal">Tanggal kejadian</label>
               <input id="fTanggal" type="date" required class="input-field" />
             </div>
           </div>
           <div class="form-group">
-            <label for="fJudul">Judul Berita</label>
+            <label for="fJudul">Judul berita</label>
             <input id="fJudul" type="text" required class="input-field" placeholder="Judul singkat dan faktual" />
           </div>
           <div class="form-group">
-            <label for="fGambar">URL Gambar (opsional)</label>
+            <label for="fGambar">Tautan foto (opsional)</label>
             <input id="fGambar" type="url" class="input-field" placeholder="https://.../foto-berita.jpg" />
           </div>
           <div class="form-group">
@@ -131,48 +128,48 @@
             <textarea id="fRingkasan" rows="3" required class="input-field" placeholder="Ringkas inti peristiwa dalam 2–3 kalimat..."></textarea>
           </div>
           <div class="form-group">
-            <label for="fDampak">Dampak / Mengapa Penting</label>
+            <label for="fDampak">Mengapa berita ini penting?</label>
             <textarea id="fDampak" rows="2" required class="input-field" placeholder="Jelaskan dampak atau alasan berita ini penting..."></textarea>
           </div>
           <div class="form-grid-2">
             <div class="form-group">
-              <label for="fSumber1">Sumber Independen 1 (URL)</label>
+              <label for="fSumber1">Sumber independen 1 (tautan)</label>
               <input id="fSumber1" type="url" required class="input-field" placeholder="https://..." />
             </div>
             <div class="form-group">
-              <label for="fSumber2">Sumber Independen 2 (URL)</label>
+              <label for="fSumber2">Sumber independen 2 (tautan)</label>
               <input id="fSumber2" type="url" required class="input-field" placeholder="https://..." />
             </div>
           </div>
           <div class="modal-footer-actions">
-            <button type="submit" class="btn btn-primary">Tambahkan Berita</button>
+            <button type="submit" class="btn btn-primary">Tambahkan berita</button>
           </div>
         </form>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <!-- Modal Ketentuan -->
-  <div id="rulesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rulesModalTitle">
+  <dialog id="rulesModal" class="modal-backdrop" aria-labelledby="rulesModalTitle">
     <div class="modal-card modal-card-sm">
       <div class="modal-header">
-        <h2 id="rulesModalTitle">Ketentuan Editorial Kentus Daily News</h2>
+        <h2 id="rulesModalTitle">Ketentuan redaksi</h2>
         <button id="btnCloseRules" type="button" class="btn btn-icon" aria-label="Tutup">&times;</button>
       </div>
       <div class="modal-body">
         <ul class="rules-list">
           <li><strong>Target minimal 6 berita</strong> dalam 24 jam terakhir dari 6 kategori utama.</li>
-          <li><strong>Verifikasi ganda:</strong> Setiap berita wajib dikonfirmasi oleh 2 sumber independen dengan tautan asli dan tanggal kejadian.</li>
-          <li><strong>Visual berita:</strong> Setiap berita menyertakan minimal 1 gambar resmi dari sumber artikel (atau banner kategori jika situs sumber memblokir hotlink).</li>
-          <li><strong>Ringkas &amp; berdampak:</strong> 2–3 kalimat ringkasan disertai alasan mengapa berita tersebut penting.</li>
-          <li><strong>Anti-halusinasi &amp; anti-duplikasi:</strong> Tidak mengarang fakta, lewati berita jika bukti tidak cukup, dan hindari pengulangan tanpa perkembangan baru.</li>
-          <li><strong>Hemat kuota API:</strong> Maksimal 12 pencarian web dan 12 pembacaan halaman per edisi.</li>
+          <li><strong>Verifikasi ganda.</strong> Setiap berita wajib dikonfirmasi oleh 2 sumber independen dengan tautan asli dan tanggal kejadian.</li>
+          <li><strong>Foto berita.</strong> Gunakan foto resmi dari sumber berita jika tersedia. Jika foto tidak tersedia atau gagal dimuat, berita disajikan dalam bentuk teks.</li>
+          <li><strong>Ringkasan dan dampak.</strong> 2–3 kalimat ringkasan disertai alasan mengapa berita tersebut penting.</li>
+          <li><strong>Akurasi dan pembaruan.</strong> Tidak mengarang fakta, lewati berita jika bukti tidak cukup, dan hindari pengulangan tanpa perkembangan baru.</li>
+          <li><strong>Batas penelusuran.</strong> Maksimal 12 pencarian web dan 12 pembacaan halaman per edisi.</li>
         </ul>
       </div>
     </div>
-  </div>
+  </dialog>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" role="status" class="toast hidden"></div>
 
   <script src="app.js"></script>
 </body>

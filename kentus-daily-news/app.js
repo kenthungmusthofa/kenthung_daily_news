@@ -19,7 +19,7 @@ const state = {
   searchQuery: '',
   readIds: new Set(),
   updatedAt: null,
-  sourceMode: 'live'
+  sourceMode: ''
 };
 
 function showToast(msg) {
@@ -119,12 +119,16 @@ function mapSheetRowsToArticles(rows) {
   return articles.reverse();
 }
 
+let editionRevision = 0;
+
 async function loadInitialNews() {
+  const revision = ++editionRevision;
   try {
-    const res = await fetch(SHEET_CSV_URL, { cache: 'no-store' });
+    const res = await fetch(SHEET_CSV_URL, { cache: 'no-store', signal: globalThis.AbortSignal?.timeout?.(12000) });
     if (res.ok) {
       const csvText = await res.text();
       const rows = parseCsv(csvText);
+      if (revision !== editionRevision) return;
       const sheetArticles = mapSheetRowsToArticles(rows);
       if (sheetArticles.length > 0) {
         state.articles = sheetArticles;
@@ -137,10 +141,12 @@ async function loadInitialNews() {
     }
   } catch (e) {}
 
+  if (revision !== editionRevision) return;
   try {
     const res = await fetch('./data/news.json', { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
+      if (revision !== editionRevision) return;
       if (Array.isArray(data.articles) && data.articles.length > 0) {
         state.articles = data.articles;
         state.updatedAt = data.updated_at || null;
@@ -151,11 +157,15 @@ async function loadInitialNews() {
     }
   } catch (e) {}
 
+  if (revision !== editionRevision) return;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) state.articles = parsed;
+      if (Array.isArray(parsed)) {
+        state.articles = parsed;
+        state.sourceMode = 'cache';
+      }
     }
   } catch (e) {}
 
@@ -180,148 +190,109 @@ function updateWibClock() {
   }
 }
 
+function formatDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value || '';
+  const date = new Date(value + 'T12:00:00Z');
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
+}
+
+function icon(name) {
+  return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+}
+
+function selectCategory(id) {
+  state.selectedCategory = id;
+  renderCoverage();
+  renderFeed();
+  document.querySelectorAll('[data-cat]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.cat === id));
+  });
+}
+
 function renderCategories() {
   const nav = document.getElementById('categoryNav');
-  nav.innerHTML = CATEGORIES.map(cat => {
-    const active = state.selectedCategory === cat.id;
-    return `<button type="button" data-cat="${cat.id}" class="cat-btn ${active ? 'active' : ''}">${cat.label}</button>`;
-  }).join('');
-
-  nav.querySelectorAll('.cat-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.selectedCategory = btn.dataset.cat;
-      renderAll();
-    });
-  });
+  nav.innerHTML = CATEGORIES.map(cat =>
+    `<button type="button" data-cat="${escapeHtml(cat.id)}" aria-pressed="${state.selectedCategory === cat.id}">${escapeHtml(cat.label)}</button>`
+  ).join('');
 }
 
 function renderCoverage() {
   const grid = document.getElementById('coverageGrid');
-  const targets = CATEGORIES.filter(c => c.id !== 'all');
-  grid.innerHTML = targets.map(cat => {
+  const focused = grid.contains(document.activeElement) ? document.activeElement.dataset.rubric : null;
+  grid.innerHTML = CATEGORIES.slice(1).map(cat => {
     const count = state.articles.filter(a => a.kategori === cat.id).length;
-    return `
-      <button type="button" data-cov-cat="${cat.id}" class="cov-card ${count > 0 ? 'has-news' : ''}">
-        <div class="cov-top">
-          <span class="cov-count">${count}</span>
-        </div>
-        <div class="cov-label">${cat.label}</div>
-      </button>
-    `;
+    return `<button type="button" data-rubric="${escapeHtml(cat.id)}" aria-pressed="${state.selectedCategory === cat.id}" class="rubric ${count ? 'has-news' : ''}">
+      <span>${escapeHtml(cat.label)}</span><span class="rubric-count" aria-label="${count} berita">${count}</span>
+    </button>`;
   }).join('');
+  if (focused) Array.from(grid.children).find(btn => btn.dataset.rubric === focused)?.focus({ preventScroll: true });
+}
 
-  grid.querySelectorAll('.cov-card').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.selectedCategory = btn.dataset.covCat;
-      renderAll();
-    });
-  });
+function webUrl(value) {
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+  } catch { return ''; }
+}
+
+function articleMarkup(item, index) {
+  const id = String(item.id ?? state.articles.indexOf(item));
+  const isRead = state.readIds.has(id);
+  const img = webUrl(item.gambar);
+  const sources = Array.isArray(item.sumber) ? item.sumber.filter(s => webUrl(s?.url)) : [];
+  return `<article class="story ${index === 0 ? 'lead' : ''}">
+    <div class="story-meta">
+      ${index === 0 ? '<span class="lead-label">Berita utama</span>' : ''}
+      <span class="section-label">${escapeHtml(item.kategori)}</span>
+      ${item.tanggal ? `<span class="story-date">${escapeHtml(formatDate(item.tanggal))}</span>` : ''}
+    </div>
+    <h2>${escapeHtml(item.judul)}</h2>
+    <div class="story-copy">
+      ${img ? `<img src="${escapeHtml(img)}" class="story-photo" alt="${escapeHtml(item.judul)}" ${index ? 'loading="lazy"' : ''}>` : ''}
+      <p class="summary">${escapeHtml(item.ringkasan)}</p>
+    </div>
+    ${item.dampak ? `<section class="impact"><h3>Mengapa ini penting?</h3><p>${escapeHtml(item.dampak)}</p></section>` : ''}
+    <div class="story-footer">
+      ${sources.length ? `<div class="sources"><h3 class="section-label">Sumber berita</h3><div class="source-links">
+        ${sources.map((s, i) => `<a href="${escapeHtml(webUrl(s.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.nama || `Sumber ${i+1}`)} ${icon('external')}</a>`).join('')}
+      </div></div>` : ''}
+      <button type="button" class="read-toggle" data-read-id="${escapeHtml(id)}" aria-pressed="${isRead}">${icon('mark')} <span>${isRead ? 'Sudah dibaca' : 'Tandai dibaca'}</span></button>
+    </div>
+  </article>`;
 }
 
 function renderFeed() {
   const container = document.getElementById('newsFeedContainer');
-  const countLabel = document.getElementById('articleCountLabel');
-  const badge = document.getElementById('editionBadge');
-  const statusText = document.getElementById('editionStatusText');
-  const btnClear = document.getElementById('btnClearEdition');
+  const count = state.articles.length;
+  const withReferences = state.articles.filter(article => {
+    const links = (Array.isArray(article.sumber) ? article.sumber : []).map(source => webUrl(source?.url)).filter(Boolean);
+    return new Set(links).size >= 2;
+  }).length;
+  document.getElementById('articleCountLabel').textContent = count ? `${withReferences} berita dengan dua rujukan atau lebih` : '';
+  document.getElementById('editionBadge').classList.toggle('ready', count >= 6);
+  document.getElementById('editionStatusText').textContent = count >= 6 ? `Jumlah berita terpenuhi · ${count}/6` : count ? `Edisi sebagian · ${count}/6 berita` : 'Menunggu edisi';
+  document.getElementById('btnClearEdition').classList.toggle('hidden', !count);
+  const sourceNames = { 'live-sheet': 'Google Sheets', 'local-json': 'Arsip JSON', cache: 'Simpanan perangkat', import: 'Edisi pada perangkat' };
+  document.getElementById('editionSource').textContent = [count && sourceNames[state.sourceMode], state.updatedAt && count && 'Pembaruan ' + formatDate(state.updatedAt)].filter(Boolean).join(' · ');
 
-  countLabel.textContent = `${state.articles.length} berita dimuat${state.updatedAt ? ` (${state.updatedAt})` : ''}`;
-  if (state.articles.length >= 6) {
-    badge.className = 'badge badge-ready';
-    statusText.textContent = 'Sinkron Otomatis Aktif';
-  } else if (state.articles.length > 0) {
-    badge.className = 'badge badge-waiting';
-    statusText.textContent = `Sebagian (${state.articles.length}/6 berita)`;
-  } else {
-    badge.className = 'badge badge-waiting';
-    statusText.textContent = 'Menunggu Jadwal Pertama';
-  }
-
-  btnClear.classList.toggle('hidden', state.articles.length === 0);
-
-  const q = state.searchQuery.trim().toLowerCase();
+  const query = state.searchQuery.trim().toLowerCase();
   const filtered = state.articles.filter(a => {
-    const matchCat = state.selectedCategory === 'all' || a.kategori === state.selectedCategory;
-    const matchQ = !q ||
-      (a.judul || '').toLowerCase().includes(q) ||
-      (a.ringkasan || '').toLowerCase().includes(q) ||
-      (a.dampak || '').toLowerCase().includes(q) ||
-      (a.kategori || '').toLowerCase().includes(q);
-    return matchCat && matchQ;
+    if (state.selectedCategory !== 'all' && a.kategori !== state.selectedCategory) return false;
+    const fields = [a.judul, a.ringkasan, a.dampak, a.kategori];
+    if (Array.isArray(a.sumber)) a.sumber.forEach(s => fields.push(s?.nama, s?.url));
+    return !query || fields.some(field => String(field || '').toLowerCase().includes(query));
   });
-
-  if (state.articles.length === 0) {
-    container.innerHTML = `
-      <div class="empty-state">
-        <img src="assets/logo.png" alt="Logo KDN" class="empty-logo" />
-        <h2>Portal Kentus Daily News Terhubung ke Agent</h2>
-        <p>
-          Website dan APK ini terhubung otomatis ke database Google Sheets <strong>Kentus Daily News Database</strong>.
-          Saat jadwal harian berjalan, berita terverifikasi akan muncul otomatis di sini tanpa campur tangan Anda.
-        </p>
-        <button type="button" id="btnEmptyRefresh" class="btn btn-primary">Muat Ulang Feed</button>
-      </div>
-    `;
-    document.getElementById('btnEmptyRefresh').addEventListener('click', () => {
-      loadInitialNews();
-      showToast('Memeriksa pembaruan berita...');
-    });
+  document.getElementById('resultStatus').textContent = `${filtered.length} berita ditampilkan.`;
+  if (filtered.length) {
+    container.innerHTML = filtered.map(articleMarkup).join('');
     return;
   }
-
-  if (filtered.length === 0) {
-    container.innerHTML = `<div class="empty-state"><p>Tidak ada berita yang cocok dengan filter atau pencarian Anda.</p></div>`;
-    return;
-  }
-
-  container.innerHTML = `<div class="news-grid">` + filtered.map(item => {
-    const isRead = state.readIds.has(item.id);
-    const sources = Array.isArray(item.sumber) ? item.sumber : [];
-    const hasImg = item.gambar && String(item.gambar).trim().startsWith('http');
-    return `
-      <article class="news-card ${isRead ? 'is-read' : ''}">
-        <div class="news-media">
-          ${hasImg
-            ? `<img src="${escapeHtml(item.gambar)}" alt="${escapeHtml(item.judul)}" class="news-thumb" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />`
-            : ''
-          }
-          <div class="news-thumb-fallback" style="display:${hasImg ? 'none' : 'flex'}">
-            <img src="assets/logo.png" alt="KDN" class="fallback-logo" />
-            <span>${escapeHtml(item.kategori)}</span>
-          </div>
-        </div>
-        <div class="news-body">
-          <div class="news-meta">
-            <span class="news-cat-pill">${escapeHtml(item.kategori)}</span>
-            <span class="muted-text">${escapeHtml(item.tanggal || '')}</span>
-          </div>
-          <h3 class="news-title">${escapeHtml(item.judul)}</h3>
-          <p class="news-summary">${escapeHtml(item.ringkasan)}</p>
-          <div class="impact-box">
-            <div class="impact-title">Mengapa Penting</div>
-            <div class="impact-text">${escapeHtml(item.dampak)}</div>
-          </div>
-          <div class="news-footer">
-            <div class="source-links">
-              ${sources.map((s, idx) => `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.nama || `Sumber ${idx + 1}`)} &nearr;</a>`).join('')}
-            </div>
-            <button type="button" data-read-id="${escapeHtml(item.id)}" class="btn btn-outline read-toggle">
-              ${isRead ? 'Sudah Dibaca' : 'Tandai Dibaca'}
-            </button>
-          </div>
-        </div>
-      </article>
-    `;
-  }).join('') + `</div>`;
-
-  container.querySelectorAll('.read-toggle').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const id = btn.dataset.readId;
-      if (state.readIds.has(id)) state.readIds.delete(id);
-      else state.readIds.add(id);
-      renderFeed();
-    });
-  });
+  container.innerHTML = `<div class="empty-state">
+    <h2>${count ? 'Berita tidak ditemukan' : 'Belum ada berita dalam edisi ini'}</h2>
+    <p>${count ? 'Coba kata kunci lain atau tampilkan semua rubrik.' : 'Periksa pembaruan harian atau impor edisi untuk mulai membaca.'}</p>
+    <button type="button" class="btn" id="emptyAction">${count ? 'Tampilkan semua berita' : 'Muat ulang berita'}</button>
+  </div>`;
 }
 
 function renderAll() {
@@ -330,26 +301,73 @@ function renderAll() {
   renderFeed();
 }
 
+document.getElementById('categoryNav').addEventListener('click', event => {
+  const button = event.target.closest('[data-cat]');
+  if (button) selectCategory(button.dataset.cat);
+});
+
+document.getElementById('coverageGrid').addEventListener('click', event => {
+  const button = event.target.closest('[data-rubric]');
+  if (!button) return;
+  selectCategory(button.dataset.rubric);
+  if (window.matchMedia('(max-width: 44rem)').matches) {
+    feed.focus({ preventScroll: true });
+    feed.scrollIntoView({ block: 'start' });
+  }
+});
+
+const feed = document.getElementById('newsFeedContainer');
+feed.addEventListener('error', event => {
+  if (event.target.matches('img.story-photo')) event.target.remove();
+}, true);
+feed.addEventListener('click', event => {
+  const read = event.target.closest('[data-read-id]');
+  if (read) {
+    const id = read.dataset.readId;
+    if (state.readIds.has(id)) state.readIds.delete(id);
+    else state.readIds.add(id);
+    const isRead = state.readIds.has(id);
+    read.setAttribute('aria-pressed', String(isRead));
+    read.querySelector('span').textContent = isRead ? 'Sudah dibaca' : 'Tandai dibaca';
+  }
+  if (event.target.id === 'emptyAction') {
+    if (state.articles.length) {
+      state.searchQuery = '';
+      document.getElementById('searchInput').value = '';
+      selectCategory('all');
+      feed.focus();
+    } else {
+      document.getElementById('btnReloadTop').click();
+    }
+  }
+});
+
 function openImportModal() {
-  document.getElementById('importModal').classList.remove('hidden');
-  document.getElementById('fTanggal').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('importModal').showModal();
+  document.getElementById('fTanggal').value = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
 }
 
 function closeImportModal() {
-  document.getElementById('importModal').classList.add('hidden');
+  document.getElementById('importModal').close();
 }
 
 function openRulesModal() {
-  document.getElementById('rulesModal').classList.remove('hidden');
+  document.getElementById('rulesModal').showModal();
 }
 
 function closeRulesModal() {
-  document.getElementById('rulesModal').classList.add('hidden');
+  document.getElementById('rulesModal').close();
 }
 
+document.getElementById('importModal').addEventListener('close', () => {
+  document.getElementById('btnOpenImport').focus({ preventScroll: true });
+});
+document.getElementById('rulesModal').addEventListener('close', () => {
+  document.getElementById('btnOpenRules').focus({ preventScroll: true });
+});
+
 function syncThemeIcon() {
-  const isDark = document.documentElement.classList.contains('dark');
-  document.getElementById('themeIcon').textContent = isDark ? '☀️' : '🌙';
+  document.getElementById('btnToggleTheme').setAttribute('aria-pressed', String(document.documentElement.classList.contains('dark')));
 }
 
 document.getElementById('btnOpenImport').addEventListener('click', openImportModal);
@@ -374,26 +392,27 @@ document.getElementById('searchInput').addEventListener('input', (e) => {
 });
 
 document.getElementById('btnClearEdition').addEventListener('click', () => {
+  editionRevision++;
   state.articles = [];
+  state.updatedAt = null;
   state.readIds.clear();
   saveLocalArticles();
   renderAll();
   showToast('Daftar berita dibersihkan');
 });
 
-document.getElementById('tabPasteJson').addEventListener('click', () => {
-  document.getElementById('panelPasteJson').classList.remove('hidden');
-  document.getElementById('panelAddSingle').classList.add('hidden');
-  document.getElementById('tabPasteJson').classList.add('active');
-  document.getElementById('tabAddSingle').classList.remove('active');
-});
-
-document.getElementById('tabAddSingle').addEventListener('click', () => {
-  document.getElementById('panelAddSingle').classList.remove('hidden');
-  document.getElementById('panelPasteJson').classList.add('hidden');
-  document.getElementById('tabAddSingle').classList.add('active');
-  document.getElementById('tabPasteJson').classList.remove('active');
-});
+const importPanels = { tabPasteJson: 'panelPasteJson', tabAddSingle: 'panelAddSingle' };
+for (const [tabId, panelId] of Object.entries(importPanels)) {
+  const button = document.getElementById(tabId);
+  button.setAttribute('aria-controls', panelId);
+  button.setAttribute('aria-pressed', String(tabId === 'tabPasteJson'));
+  button.addEventListener('click', () => {
+    for (const [id, panel] of Object.entries(importPanels)) {
+      document.getElementById(id).setAttribute('aria-pressed', String(id === tabId));
+      document.getElementById(panel).classList.toggle('hidden', id !== tabId);
+    }
+  });
+}
 
 document.getElementById('btnCopyPromptTemplate').addEventListener('click', () => {
   const sample = {
@@ -403,12 +422,12 @@ document.getElementById('btnCopyPromptTemplate').addEventListener('click', () =>
         kategori: 'Nasional Indonesia',
         judul: 'Judul Berita Terverifikasi',
         tanggal: new Date().toISOString().slice(0, 10),
-        gambar: 'https://contoh-sumber-1.id/foto.jpg',
+        gambar: '',
         ringkasan: 'Ringkasan 2 sampai 3 kalimat yang akurat berdasarkan dua sumber independen.',
         dampak: 'Penjelasan singkat mengenai dampak atau alasan berita ini penting.',
         sumber: [
-          { nama: 'Sumber 1', url: 'https://contoh-sumber-1.id' },
-          { nama: 'Sumber 2', url: 'https://contoh-sumber-2.id' }
+          { nama: 'Nama sumber pertama', url: '' },
+          { nama: 'Nama sumber kedua', url: '' }
         ]
       }
     ]
@@ -437,6 +456,8 @@ document.getElementById('btnSubmitJson').addEventListener('click', () => {
       sumber: Array.isArray(item.sumber) ? item.sumber : []
     }));
     state.articles = [...normalized, ...state.articles];
+    editionRevision++;
+    state.sourceMode = 'import';
     if (!Array.isArray(parsed) && parsed.updated_at) {
       state.updatedAt = parsed.updated_at;
     }
@@ -445,7 +466,7 @@ document.getElementById('btnSubmitJson').addEventListener('click', () => {
     renderAll();
     showToast(`${normalized.length} berita berhasil dimuat`);
   } catch (err) {
-    errEl.textContent = 'Format JSON tidak valid: ' + err.message;
+    errEl.textContent = 'Periksa format JSON. Masukkan daftar berita atau objek dengan daftar “articles” yang berisi setidaknya satu berita.';
     errEl.classList.remove('hidden');
   }
 });
@@ -466,6 +487,8 @@ document.getElementById('panelAddSingle').addEventListener('submit', (e) => {
     ]
   };
   state.articles.unshift(newArticle);
+  editionRevision++;
+  state.sourceMode = 'import';
   saveLocalArticles();
   e.target.reset();
   closeImportModal();
@@ -474,11 +497,7 @@ document.getElementById('panelAddSingle').addEventListener('submit', (e) => {
 });
 
 (function init() {
-  try {
-    if (localStorage.getItem(THEME_KEY) === 'light') {
-      document.documentElement.classList.remove('dark');
-    }
-  } catch (e) {}
+  renderCategories();
   syncThemeIcon();
   updateWibClock();
   setInterval(updateWibClock, 60000);
